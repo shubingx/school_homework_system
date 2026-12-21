@@ -154,11 +154,11 @@ src/main/java/homework/
 8. **壓力測試**：
    ```bash
    # 先建測試帳號（EC2 上 userdata-single.sh 會自動做）
-   java -cp target/campus-submit.jar homework.tools.SeedData --data-dir data-loadtest --students 500
+   java -cp target/campus-submit.jar homework.tools.SeedData --data-dir data-loadtest --students 300
    # 200 人同時繳交 1 MB 檔案，結果附加到 loadtest-results.csv
    java -cp target/campus-submit.jar homework.client.LoadTest --server http://伺服器網址 --users 200 --size-kb 1024 --label s3
-   # 壓力極限：500 人同時繳交 20 MB（登入 50 人一批，避免逾時）
-   java -cp target/campus-submit.jar homework.client.LoadTest --server http://伺服器網址 --users 500 --size-kb 20480 --login-concurrency 50 --label s3-500x20MB
+   # 壓力極限：300 人同時繳交 10 MB（登入 50 人一批，避免逾時）
+   java -cp target/campus-submit.jar homework.client.LoadTest --server http://伺服器網址 --users 300 --size-kb 10240 --login-concurrency 50 --label s3-300x10MB
    ```
    完整步驟（含越權測試、截圖清單）見 `AWS部署與壓力測試教學.md`
    同時打開 CloudWatch 截圖 CPU 與執行個體數量的變化，作為 E3 的證據

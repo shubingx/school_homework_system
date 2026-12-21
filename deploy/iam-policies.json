@@ -1,0 +1,44 @@
+{
+  "_說明": "G4 報告用的 IAM 政策設計。Learner Lab 通常不能自建角色，實際部署使用 LabRole；這裡寫出『如果可以自建』的最小權限設計。請把 BUCKET 換成你的 bucket 名稱。",
+
+  "BackendRolePolicy": {
+    "_用途": "附加在 EC2 的 IAM 角色上：後端只能讀寫 submissions/ 底下的附件，並讀取 app/ 底下的 jar",
+    "Version": "2012-10-17",
+    "Statement": [
+      {
+        "Sid": "SubmissionFiles",
+        "Effect": "Allow",
+        "Action": ["s3:PutObject", "s3:GetObject", "s3:DeleteObject"],
+        "Resource": "arn:aws:s3:::BUCKET/submissions/*"
+      },
+      {
+        "Sid": "DownloadApp",
+        "Effect": "Allow",
+        "Action": "s3:GetObject",
+        "Resource": "arn:aws:s3:::BUCKET/app/*"
+      }
+    ]
+  },
+
+  "TeacherGroupPolicy": {
+    "_用途": "教師群組（若教師需要直接用 AWS 主控台查看檔案）：只能讀取，不能刪改",
+    "Version": "2012-10-17",
+    "Statement": [
+      {
+        "Effect": "Allow",
+        "Action": ["s3:ListBucket"],
+        "Resource": "arn:aws:s3:::BUCKET",
+        "Condition": {"StringLike": {"s3:prefix": ["submissions/*"]}}
+      },
+      {
+        "Effect": "Allow",
+        "Action": ["s3:GetObject"],
+        "Resource": "arn:aws:s3:::BUCKET/submissions/*"
+      }
+    ]
+  },
+
+  "StudentAccess": {
+    "_用途": "學生不建立任何 IAM 使用者，也不持有金鑰。學生只能透過後端核發、10 分鐘內有效的 Presigned URL 上傳到 submissions/{作業ID}/{自己的學號}/，權限由後端程式判斷。"
+  }
+}

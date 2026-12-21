@@ -1,0 +1,29 @@
+# 編譯產物
+target/
+*.class
+
+# 執行時產生的資料（含帳號、密碼雜湊、交上來的作業）
+data/
+data-loadtest/
+loadtest-results.csv
+raw-*.csv
+
+# 備份檔
+_backup_*.tgz
+*.tgz
+*.zip
+
+# 金鑰、憑證、環境變數：絕對不能上傳
+.env
+.env.*
+.aws/
+credentials
+*.pem
+*.ppk
+*.key
+labsuser.pem
+
+# IDE
+*.iml
+.idea/
+.vscode/

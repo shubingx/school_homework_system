@@ -1,7 +1,7 @@
 #!/bin/bash
 # EC2 User Data（Amazon Linux 2023）── 第一階段：單台 EC2、CSV 放在本機硬碟
 # 啟動 EC2 時：IAM 執行個體設定檔選 LabInstanceProfile，把這整份貼到「進階詳細資訊 → 使用者資料」。
-# 只要改下面第一行 BUCKET（其他可以不動）。
+# 必改 BUCKET；TEACHER_CODE 建議填（不填就不能註冊老師帳號），其他可以不動。
 BUCKET=你的-bucket-名稱       # 放 jar 與作業附件的 S3 bucket（必改）
 TEACHER_CODE=                  # 教師註冊碼；留空代表不開放老師註冊
 SEED_STUDENTS=500              # 自動建立幾個壓力測試帳號（LT0001…LT0500，壓力極限那組要 500 個）；0 代表不建立

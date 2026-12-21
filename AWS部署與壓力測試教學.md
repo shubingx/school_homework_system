@@ -214,7 +214,7 @@ Learner Lab 不能自己建 IAM 角色，EC2 只能用老師給的 `LabRole`，�
 6. 網路設定 → **編輯** → 自動指派公有 IP：**啟用**；安全群組選剛剛的 `campus-server-sg`
 7. 展開 **進階詳細資訊**：
    - **IAM 執行個體設定檔**：選 **LabInstanceProfile**（沒選的話伺服器會因為沒有 S3 權限而啟動失敗）
-   - **使用者資料**：打開專案裡的 `deploy/userdata-single.sh`，**把第一行的 `你的-bucket-名稱` 換成你的 bucket 名稱**，整份貼上
+   - **使用者資料**：打開專案裡的 `deploy/userdata-single.sh`，**把第一行的 `你的-bucket-名稱` 換成你的 bucket 名稱**；`TEACHER_CODE=` 那一行後面填上教師註冊碼（說明見 [4-6](#4-6-教師註冊碼)），整份貼上
 8. **啟動執行個體**
 
 User Data 會在開機時自動：安裝 Java → 從 S3 下載 jar → 建立 500 個測試帳號（`LT0001`～`LT0500`）→ 設定成系統服務並啟動。大約要 **2～3 分鐘**。
@@ -250,6 +250,40 @@ ls /opt/campus-submit/data                   # CSV 資料檔
 ```
 
 ---
+
+### 4-6 教師註冊碼
+
+**它是做什麼的？** 在登入畫面按「立即註冊」時，預設只能建立**學生**帳號。要註冊**老師**帳號，必須勾「我是教師」並輸入正確的教師註冊碼。註冊碼是伺服器的設定 `TEACHER_CODE`，只有知道的人才能開老師帳號。
+
+| 設定 | 結果 |
+|---|---|
+| 沒設定（留空） | 任何人都只能註冊學生帳號，不能註冊老師 |
+| 有設定 | 勾「我是教師」並填對註冊碼，才會建立老師帳號；填錯會被拒絕 |
+
+**怎麼取註冊碼：**
+
+- 用**英文字母加數字**、**12 個字以上**，例如 `Tc7Rq2mX9vLp`。不要有空白或符號（User Data 是 bash 腳本，空白會出錯）
+- **不要用好猜的值**，像 `password`、`1234`、`teacher`、組名、學號。repo 是公開的，別人看得到程式，但看不到你在 EC2 上設定的註冊碼
+- **不要把註冊碼寫進任何要推上 GitHub 的檔案**，只告訴需要開老師帳號的人
+
+**在 EC2 上設定：**
+
+- 開機前：在 `deploy/userdata-single.sh` 的 `TEACHER_CODE=` 那一行填上註冊碼，例如 `TEACHER_CODE=Tc7Rq2mX9vLp`（多台版 `deploy/userdata.sh` 一樣在最上面）
+- 已經開好的機器要改：用 Instance Connect 連進伺服器，執行（把 `新的註冊碼` 換掉）：
+
+```bash
+sudo sed -i "s/^Environment=TEACHER_CODE=.*/Environment=TEACHER_CODE=新的註冊碼/" /etc/systemd/system/campus-submit.service
+sudo systemctl daemon-reload && sudo systemctl restart campus-submit
+```
+
+**在自己電腦設定：** 在 PowerShell 先設好再啟動伺服器（只對這個視窗有效）：
+
+```powershell
+$env:TEACHER_CODE = "你的註冊碼"
+.\run-server-local.bat
+```
+
+> 壓力測試和越權測試用的老師帳號 `LTTEACHER` 是 SeedData 直接建的，不受註冊碼影響。
 
 ## 5. 第四步：開一台「壓力測試機」
 
@@ -493,7 +527,7 @@ java -Dfile.encoding=UTF-8 -cp campus-submit.jar homework.tools.SecurityCheck --
    - `BUCKET`：bucket 名稱
    - `EFS_ID`：剛剛的 `fs-xxxx`
    - `TOKEN_SECRET`：**每台必須一樣**，隨便打 40 個英文數字
-   - `TEACHER_CODE`：教師註冊碼（可留空）
+   - `TEACHER_CODE`：教師註冊碼（留空代表不能註冊老師，怎麼取見 [4-6](#4-6-教師註冊碼)）
 3. **目標群組**：EC2 → 目標群組 → 建立。類型「執行個體」、協定 HTTP、連接埠 **8080**、健康檢查路徑 **`/health`**。先不用加執行個體
 4. **ALB**：EC2 → 負載平衡器 → 建立 Application Load Balancer。面向網際網路、至少選 2 個可用區域、建立一個新安全群組允許 HTTP 80 從 0.0.0.0/0 進來；監聽 HTTP:80 轉發到剛剛的目標群組
    - 回 `campus-server-sg`，把 8080 的來源改成 ALB 的安全群組（這樣只能透過 ALB 連，更安全）

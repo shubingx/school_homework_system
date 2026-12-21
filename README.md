@@ -32,7 +32,7 @@ mvn package          # 編譯、跑測試、打包成 target/campus-submit.jar
 | T001 | 王老師（教師） | 1234 |
 | S001、S002、S003 | 學生 | 1234 |
 
-也可以在登入畫面按「立即註冊」自己建立學生帳號（密碼至少 8 個字元、需含英文字母和數字）。要註冊教師帳號，後端必須設定 `TEACHER_CODE`，註冊時勾「我是教師」並填入這組註冊碼。
+也可以在登入畫面按「立即註冊」自己建立學生帳號（密碼至少 8 個字元、需含英文字母和數字）。要註冊教師帳號，後端必須設定 `TEACHER_CODE`（在自己電腦：PowerShell 先執行 `$env:TEACHER_CODE = "你的註冊碼"` 再啟動後端；EC2 上填在 User Data 的 `TEACHER_CODE=` 那一行，詳見 `AWS部署與壓力測試教學.md` 第 4-6 節），註冊時勾「我是教師」並填入這組註冊碼。
 
 第一次啟動後端時會自動建立這些帳號，以及一份「作業一：Java 物件導向練習」（7 天後截止）。資料存在執行目錄的 `data/`，刪掉這個資料夾就會回到初始狀態。
 
@@ -136,7 +136,7 @@ src/main/java/homework/
 | `S3_BUCKET` | | 存放作業檔案的 bucket；`STORAGE=s3` 時必填，啟動時會先確認連得到 |
 | `AWS_REGION` | `us-east-1` | Learner Lab 通常是 us-east-1 |
 | `TOKEN_SECRET` | 隨機 | 簽章密鑰；**多台 EC2 必須設成同一個值**，建議 32 個字元以上 |
-| `TEACHER_CODE` | （不開放） | 教師註冊碼；不設定就只能註冊學生帳號 |
+| `TEACHER_CODE` | （不開放） | 教師註冊碼；不設定就只能註冊學生帳號。請用 12 個字以上的英數字，不要用好猜的值 |
 | `TRUST_PROXY` | `false` | 放在 ALB 後面時設 `true`，後端才會用 `X-Forwarded-For` 認出真正的使用者 IP |
 | `APP_TIMEZONE` | `Asia/Taipei` | 判斷截止時間用的時區（EC2 預設 UTC，不設會差 8 小時） |
 

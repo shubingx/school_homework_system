@@ -108,4 +108,15 @@ class LoadToolsTest {
         assertEquals(1 + 20, Files.readAllLines(raw, StandardCharsets.UTF_8).size());
         assertTrue(Files.readString(dataDir.resolve("submissions.csv")).contains("LT0010"));
     }
+
+    @Test
+    void loadTestWithLoginConcurrencyStillLogsEveryoneIn() throws Exception {
+        Path out = tmp.resolve("result-batched.csv");
+        LoadTest.main(new String[]{"--server", baseUrl, "--users", "10", "--size-kb", "4",
+                "--login-concurrency", "3", "--label", "batched", "--out", out.toString()});
+
+        String[] f = Files.readAllLines(out, StandardCharsets.UTF_8).get(1).split(",");
+        assertEquals("10", f[6], "分批登入後 10 人都有繳交");
+        assertEquals("10", f[7], "全部成功");
+    }
 }

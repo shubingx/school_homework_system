@@ -42,7 +42,7 @@
 | 你做的事 | 產出的證據 | 對應概念 |
 |---|---|---|
 | 檔案放 S3、名單放 CSV（EC2 硬碟／EFS） | 架構圖、S3 截圖 | **F1** 物件／區塊／檔案儲存 |
-| 「本機模式」vs「S3 模式」各跑 50／100／200 人 | 回應時間、失敗率、EC2 網路流量比較表 | **E3** 可擴展性與彈性 |
+| 「本機模式」vs「S3 模式」各跑 50／100／200 人，再加一組 500 人 × 20 MB 壓力極限 | 回應時間、失敗率、EC2 網路流量比較表 | **E3** 可擴展性與彈性 |
 | S3 封鎖公開存取、bucket policy、越權測試 | 設定截圖、越權測試結果表 | **G4** IAM 最小權限 |
 
 **本機模式**＝檔案經過 EC2 存在 EC2 硬碟上（傳統做法，對照組）。
@@ -66,7 +66,7 @@
 
 | 工具 | 做什麼 | 在哪裡用 |
 |---|---|---|
-| `homework.tools.SeedData` | 產生測試資料：學生 `LT0001`～`LT0200`、老師 `LTTEACHER`、課程 `CLOAD`、作業 `ALOAD`。密碼都是 `Load1234` | 自己電腦（`tools\seed-testdata.bat`）、EC2（User Data 自動跑） |
+| `homework.tools.SeedData` | 產生測試資料：學生 `LT0001`～`LT0500`、老師 `LTTEACHER`、課程 `CLOAD`、作業 `ALOAD`。密碼都是 `Load1234` | 自己電腦（`tools\seed-testdata.bat`）、EC2（User Data 自動跑） |
 | `homework.client.LoadTest` | 壓力測試：N 個學生「同時」交作業，三個步驟分開計時，結果寫進 `loadtest-results.csv` | 自己電腦（`tools\run-loadtest.bat`）、壓力測試機（`./run-loadtest.sh`） |
 | `homework.tools.SecurityCheck` | 越權測試：故意送 12 種不該成功的請求（加選做的過期測試共 13 種），確認都被擋 | 自己電腦（`tools\security-check.bat`） |
 
@@ -83,13 +83,13 @@ cd C:\Project\school_homework_system
 mvn package
 ```
 
-**① 產生 200 個測試帳號**
+**① 產生 500 個測試帳號**
 
 ```powershell
 .\tools\seed-testdata.bat
 ```
 
-看到「完成！」和「學生帳號 LT0001 ～ LT0200」就成功了。
+看到「完成！」和「學生帳號 LT0001 ～ LT0500」就成功了。
 
 **② 開一個「測試用伺服器」**（本機模式）
 
@@ -106,6 +106,8 @@ mvn package
 ```
 
 它會問三個問題，全部直接按 Enter 用預設值就好（伺服器 `http://localhost:8080`、標籤 `test`、檔案 1024 KB）。它會自動依序跑 50、100、200 人。
+
+跑完會再問要不要跑「500 人 × 20 MB」壓力極限，**在自己電腦練習時按 Enter（不跑）**：這組一次要傳約 10 GB，本機模式還會在硬碟多出 10 GB 檔案，留到 AWS 上再跑。
 
 跑完你會看到類似這樣的表：
 
@@ -207,6 +209,7 @@ Learner Lab 不能自己建 IAM 角色，EC2 只能用老師給的 `LabRole`，�
 2. 名稱：`campus-server`
 3. AMI：**Amazon Linux 2023**（預設那個）
 4. 執行個體類型：**t3.small**（2 vCPU、2 GB 記憶體）。t3.micro 只有 1 GB 記憶體，跑 Java 加上 200 人同時登入會很吃緊
+   - **設定儲存體**：把根磁碟從預設的 8 GiB 改成 **30 GiB**（gp3）。本機模式跑「500 人 × 20 MB」時，10 GB 的檔案會全部存在這顆硬碟上，8 GiB 會被塞爆。開機後再改很麻煩，一定要在這裡先改
 5. 金鑰對：選 **vockey**（Learner Lab 內建的）
 6. 網路設定 → **編輯** → 自動指派公有 IP：**啟用**；安全群組選剛剛的 `campus-server-sg`
 7. 展開 **進階詳細資訊**：
@@ -214,7 +217,7 @@ Learner Lab 不能自己建 IAM 角色，EC2 只能用老師給的 `LabRole`，�
    - **使用者資料**：打開專案裡的 `deploy/userdata-single.sh`，**把第一行的 `你的-bucket-名稱` 換成你的 bucket 名稱**，整份貼上
 8. **啟動執行個體**
 
-User Data 會在開機時自動：安裝 Java → 從 S3 下載 jar → 建立 200 個測試帳號 → 設定成系統服務並啟動。大約要 **2～3 分鐘**。
+User Data 會在開機時自動：安裝 Java → 從 S3 下載 jar → 建立 500 個測試帳號（`LT0001`～`LT0500`）→ 設定成系統服務並啟動。大約要 **2～3 分鐘**。
 
 📸 **截圖 5**：執行個體詳細資料頁，看得到「IAM 角色：LabRole」、執行個體類型、公有 IP
 
@@ -254,7 +257,7 @@ ls /opt/campus-submit/data                   # CSV 資料檔
 
 1. 啟動另一台 EC2：
    - 名稱 `campus-loadgen`
-   - Amazon Linux 2023、**t3.medium**（壓力測試機要同時扮演 200 個學生，給它大一點）
+   - Amazon Linux 2023、**t3.medium**（壓力測試機要同時扮演最多 500 個學生，給它大一點）
    - 金鑰對 vockey、安全群組用 **default**（它不需要被別人連）
    - IAM 執行個體設定檔 **LabInstanceProfile**
    - 使用者資料貼 `deploy/loadgen-userdata.sh`，**一樣把 `你的-bucket-名稱` 換掉**
@@ -276,14 +279,15 @@ ls        # 應該看到 campus-submit.jar 和 run-loadtest.sh
 
 ### 6-1 測試計畫
 
-| 模式 | 50 人 | 100 人 | 200 人 |
-|---|---|---|---|
-| 本機模式（檔案經過 EC2） | ✔ | ✔ | ✔ |
-| S3 模式（檔案直傳 S3） | ✔ | ✔ | ✔ |
+| 模式 | 50 人 | 100 人 | 200 人 | 壓力極限：500 人 × 20 MB |
+|---|---|---|---|---|
+| 本機模式（檔案經過 EC2） | ✔ | ✔ | ✔ | ✔（只跑 1 次） |
+| S3 模式（檔案直傳 S3） | ✔ | ✔ | ✔ | ✔（只跑 1 次） |
 
 - 檔案大小：**1024 KB（1 MB）**，接近一般程式作業壓縮檔。有時間的話再用 **5120 KB（5 MB）** 跑一輪，差距會更明顯
 - 每個組合跑 **3 次**，報告取中位數（避免某一次剛好網路抖動）
 - 每人交 1 次（`--rounds 1`），最接近「截止前每人交一次」的真實情況
+- **壓力極限組（500 人 × 20 MB）**：目的是找出本機模式「撐不住的點」。作業上限剛好 20 MB，一次共約 10 GB。這組很花時間，**每種模式只跑 1 次**。跑出逾時、失敗率升高不是壞事，那正是我們要的證據
 
 ### 6-2 先跑 S3 模式
 
@@ -293,7 +297,15 @@ ls        # 應該看到 campus-submit.jar 和 run-loadtest.sh
 ./run-loadtest.sh http://172.31.20.15:8080 s3
 ```
 
-（把 IP 換成你的伺服器私有 IP）它會自動跑 50、100、200 人，每次中間休息 10 秒。
+（把 IP 換成你的伺服器私有 IP）它會自動跑 50、100、200 人，每次中間休息 10 秒，**最後再自動跑一組「500 人 × 20 MB」**。
+
+第 2、3 次重複跑時不用再跑 500 人那組，在最後加上 `1024 no500`：
+
+```bash
+./run-loadtest.sh http://172.31.20.15:8080 s3 1024 no500
+```
+
+> 500 人那組的登入是「50 人一批」分批登入（`--login-concurrency 50`），因為 500 人同時算密碼雜湊會排隊超過 60 秒而逾時。登入只是準備動作，**繳交階段仍然是 500 人同時起跑**，報告看繳交那幾欄就好。
 
 ### 6-3 再跑本機模式
 
@@ -319,12 +331,14 @@ sudo campus-mode local
 
 | 圖表 | 預期看到什麼 | 代表什麼 |
 |---|---|---|
-| **網路輸入（NetworkIn）** | 本機模式時衝很高（200 人 × 1 MB ≈ 200 MB 都進了 EC2）；S3 模式時幾乎平的（只有幾 KB 的 JSON） | 檔案到底有沒有經過伺服器，一眼就看得出來 |
+| **網路輸入（NetworkIn）** | 本機模式時衝很高（200 人 × 1 MB ≈ 200 MB 都進了 EC2；500 人 × 20 MB 更是 10 GB）；S3 模式時幾乎平的（只有幾 KB 的 JSON） | 檔案到底有沒有經過伺服器，一眼就看得出來 |
 | **CPU 使用率** | 兩種模式在「登入階段」都會衝高；本機模式在「繳交階段」比較高 | 伺服器的負擔差在哪 |
 
 📸 **截圖 7**：本機模式跑 200 人時的 NetworkIn
 📸 **截圖 8**：S3 模式跑 200 人時的 NetworkIn
 📸 **截圖 9**：CPU 使用率（兩種模式都在同一張圖的不同時段，標註一下哪段是哪個模式）
+📸 **截圖 15**：「500 人 × 20 MB」時的 NetworkIn 和 CPU，本機模式和 S3 模式各一張
+📸 **截圖 16**：「500 人 × 20 MB」跑完時終端機上的結果表（本機、S3 各一張，要看得到失敗數和失敗原因）
 
 > CloudWatch 預設 5 分鐘一個點，看不到細節的話，把時間範圍調成「1 小時」、統計改成「最大值」。兩個模式之間隔 5 分鐘以上再跑，圖才分得開。
 
@@ -361,6 +375,10 @@ aws s3 cp . s3://你的bucket/results/ --recursive --exclude "*" --include "raw-
 | S3 | 50 | | | | | | |
 | S3 | 100 | | | | | | |
 | S3 | 200 | | | | | | |
+| 本機 | 500 × 20 MB | | | | | | |
+| S3 | 500 × 20 MB | | | | | | |
+
+壓力極限組另外記下：上傳步驟平均（`put_avg_ms`）與 P95（`put_p95_ms`）、失敗數（`fail`）和失敗原因、登入失敗數（`login_fail`）、CloudWatch 的 CPU 最高點和 NetworkIn 最高點。在 `loadtest-results.csv` 裡，這組的 `label` 是 `s3-500x20MB` 或 `local-500x20MB`。
 
 ### 6-7 先預告你可能會看到的現象（寫取捨用）
 
@@ -369,9 +387,29 @@ aws s3 cp . s3://你的bucket/results/ --recursive --exclude "*" --include "raw-
 1. **登入比交作業還慢。** 密碼用 PBKDF2 跑 60 萬次雜湊（防止資料外洩時密碼被破解），每次登入要吃掉約 0.2～0.5 秒的 CPU。200 人同時登入，t3.small 的 2 顆 CPU 要排隊好幾秒。這是「**安全 vs 尖峰效能**」的取捨（C4 很好的素材）：實際上學生會提早登入，不會全部擠在同一秒，而且登入一次 8 小時有效。
 2. **S3 模式的「上傳」步驟不會因為人多而拖慢後端。** 本機模式下，200 MB 的檔案全部擠進一台 EC2 的網路和硬碟；S3 模式下 S3 會自己分散處理。這就是 E3 的「彈性」。
 3. **CSV 是真正的瓶頸。** 每個請求都要「上鎖 → 讀整份 CSV → 寫回 → 解鎖」，一次只能一個人寫。加機器（Auto Scaling）可以分散 CPU，但 CSV 鎖不會因為機器變多而變快，這叫「**可擴展但不彈性**」。報告可以寫：如果要再往上撐，下一步是把 CSV 換成 DynamoDB 或 RDS，代價是複雜度和費用。
-4. **如果某一組失敗率突然升高**，看 `失敗原因` 那幾行。常見的是「逾時」（伺服器排隊太久）。這不是測試失敗，而是你找到了「撐不住的那個點」，正是報告要的答案。
+4. **500 人 × 20 MB 是用來找極限的。** 本機模式下 10 GB 全部要擠進一台 t3.small 的網路和硬碟，很可能出現上傳變很慢、逾時或失敗；S3 模式下後端只處理幾 KB 的 JSON，上傳步驟應該還撐得住。兩邊差距越大，越能證明直傳 S3 的價值。
+5. **如果某一組失敗率突然升高**，看 `失敗原因` 那幾行。常見的是「逾時」（伺服器排隊太久）。這不是測試失敗，而是你找到了「撐不住的那個點」，正是報告要的答案。
 
 ---
+
+### 6-8 跑完 500 人那組要清檔
+
+500 人 × 20 MB 跑一次，S3 和 EC2 硬碟各會多出約 10 GB 測試檔案。S3 存放費用很少，但 EC2 硬碟會被塞滿，**每種模式跑完就清**：
+
+**本機模式跑完**，在 **伺服器** 的 Instance Connect 視窗：
+
+```bash
+sudo rm -rf /opt/campus-submit/data/storage/submissions/ALOAD
+df -h /                      # 確認硬碟空間回來了
+```
+
+**S3 模式跑完**，在 **壓力測試機**（換成你的 bucket 名字）：
+
+```bash
+aws s3 rm s3://你的bucket/submissions/ALOAD/ --recursive
+```
+
+> 刪掉的只是測試學生交的檔案，測試帳號還在，之後要再跑壓力測試可以直接跑（每次會重新上傳）。
 
 ## 7. 第六步：權限測試（G4）
 
@@ -463,7 +501,7 @@ java -Dfile.encoding=UTF-8 -cp campus-submit.jar homework.tools.SecurityCheck --
 6. **建立測試帳號**（只要做一次，因為 EFS 是共用的）：等第一台機器開好，Instance Connect 連進去：
 
 ```bash
-sudo java -Dfile.encoding=UTF-8 -cp /opt/campus-submit/campus-submit.jar homework.tools.SeedData --data-dir /mnt/efs/data --students 200
+sudo java -Dfile.encoding=UTF-8 -cp /opt/campus-submit/campus-submit.jar homework.tools.SeedData --data-dir /mnt/efs/data --students 500
 ```
 
 7. **測試**：瀏覽器打開 `http://ALB的DNS名稱/health` 看到 OK。壓力測試機改連 ALB：
@@ -489,7 +527,7 @@ Learner Lab 有額度上限（通常 50 或 100 美元），用完整個 Lab 就
 - **全部做完、證據都拿到後**：
   - 終止 `campus-loadgen`
   - 如果有做選配：ASG 的容量全部改 0 → 刪除 ASG、ALB、目標群組、EFS
-  - S3 的 `submissions/ALOAD/` 資料夾可以刪掉（測試檔案）
+  - S3 的 `submissions/ALOAD/` 資料夾可以刪掉（測試檔案，做法見 6-8 節）
 - 停止再開機後 **公有 IP 會變**，記得用新的 IP
 
 > 注意：`userdata-single.sh` 的 TOKEN_SECRET 每次開機會重新產生，所以 EC2 重開機後大家要重新登入，這是正常的。
@@ -505,9 +543,11 @@ Learner Lab 有額度上限（通常 50 或 100 美元），用完整個 Lab 就
 | setup.log 出現 `aws s3 cp` 失敗 | jar 沒有上傳到 `app/campus-submit.jar`，或 bucket 名稱打錯 |
 | 壓力測試「登入成功 0」 | ① 伺服器網址錯 ② 測試帳號沒建：`ls /opt/campus-submit/data` 看有沒有 users.csv，或手動跑一次 SeedData |
 | 壓力測試出現很多「逾時」 | 伺服器撐不住了，這就是你要找的上限，照實記錄。也可以換大一點的機型比較 |
+| 500 人那組「登入失敗」剛好 300 個 | 伺服器是用舊版 User Data 開的，只建了 200 個帳號。在伺服器執行 `sudo java -Dfile.encoding=UTF-8 -cp /opt/campus-submit/campus-submit.jar homework.tools.SeedData --data-dir /opt/campus-submit/data --students 500`，再 `sudo systemctl restart campus-submit` |
 | 壓力測試「申請網址：已截止」 | 測試作業 3 天後截止。重新跑一次 SeedData 會把截止時間往後延 |
 | 在自己電腦跑 `run-server.bat`（S3 模式）失敗 | Learner Lab 的臨時憑證約 4 小時過期。到 Learner Lab → AWS Details → AWS CLI → Show，複製內容貼到 `C:\Users\你的名字\.aws\credentials` |
 | 主控台上傳檔案到 bucket 被拒絕 | bucket policy 只允許 `submissions/`、`app/`、`results/` 三個資料夾，請放進這三個資料夾 |
+| 本機模式跑 500 人時大量失敗、log 出現 `No space left on device` | EC2 硬碟滿了。先照 6-8 節清檔；根磁碟還是 8 GiB 的話，建議終止重開一台，啟動時把儲存體改成 30 GiB |
 | 中文變亂碼 | 終端機先執行 `chcp 65001` 再跑 |
 
 ---
@@ -522,6 +562,7 @@ Learner Lab 有額度上限（通常 50 或 100 美元），用完整個 Lab 就
 | 4 | 截圖 6：作業檔案出現在 S3 | F1 |
 | 5 | `loadtest-results.csv` + 第 6-6 節的數據表 | E3、C3 |
 | 6 | 截圖 7～9：CloudWatch NetworkIn 和 CPU 對比 | E3 |
+| 6b | 截圖 15～16：500 人 × 20 MB 壓力極限（CloudWatch + 結果表） | E3、C4 |
 | 7 | 截圖 10～11：越權測試結果表 | G4、C3 |
 | 8 | `deploy/bucket-policy.json`、`deploy/iam-policies.json`、`deploy/userdata-single.sh` | C3「關鍵設定」 |
 | 9 | 第 6-7 節「預告的現象」對照你量到的結果 | C4 取捨 |

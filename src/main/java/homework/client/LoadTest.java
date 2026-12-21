@@ -52,6 +52,9 @@ import java.util.concurrent.atomic.AtomicInteger;
  *   --raw        另存每一筆請求明細的 CSV 檔名（畫圖用，可省略）
  *   --password   測試帳號密碼，預設 Load1234
  *   --assignment 作業編號，預設 ALOAD
+ *   --login-concurrency 最多幾個人同時登入，預設等於 users（全部一起登入）。
+ *                人數很多時（例如 500 人）登入會因為密碼雜湊排隊超過 60 秒而逾時，
+ *                設成 50 可以分批登入；登入只是準備，繳交階段仍然是所有人同時起跑
  */
 public class LoadTest {
 
@@ -77,6 +80,8 @@ public class LoadTest {
         String raw = RawHttp.arg(args, "raw", null);
         String password = RawHttp.arg(args, "password", SeedData.DEFAULT_PASSWORD);
         String assignmentId = RawHttp.arg(args, "assignment", SeedData.ASSIGNMENT);
+        int loginConcurrency = Integer.parseInt(RawHttp.arg(args, "login-concurrency", String.valueOf(users)));
+        java.util.concurrent.Semaphore loginGate = new java.util.concurrent.Semaphore(Math.max(1, loginConcurrency));
 
         byte[] file = new byte[sizeKb * 1024];
         new Random(42).nextBytes(file); // 隨機內容，跟真實的壓縮檔一樣無法再壓縮
@@ -100,7 +105,13 @@ public class LoadTest {
                 String id = SeedData.studentId(idx + 1);
                 RawHttp api = new RawHttp(server);
                 try {
-                    RawHttp.Resp r = api.login(id, password);
+                    loginGate.acquire();
+                    RawHttp.Resp r;
+                    try {
+                        r = api.login(id, password);
+                    } finally {
+                        loginGate.release();
+                    }
                     if (r.ok()) {
                         clients[idx] = api;
                         loginMs.add(r.millis);

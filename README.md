@@ -154,9 +154,11 @@ src/main/java/homework/
 8. **壓力測試**：
    ```bash
    # 先建測試帳號（EC2 上 userdata-single.sh 會自動做）
-   java -cp target/campus-submit.jar homework.tools.SeedData --data-dir data-loadtest --students 200
+   java -cp target/campus-submit.jar homework.tools.SeedData --data-dir data-loadtest --students 500
    # 200 人同時繳交 1 MB 檔案，結果附加到 loadtest-results.csv
    java -cp target/campus-submit.jar homework.client.LoadTest --server http://伺服器網址 --users 200 --size-kb 1024 --label s3
+   # 壓力極限：500 人同時繳交 20 MB（登入 50 人一批，避免逾時）
+   java -cp target/campus-submit.jar homework.client.LoadTest --server http://伺服器網址 --users 500 --size-kb 20480 --login-concurrency 50 --label s3-500x20MB
    ```
    完整步驟（含越權測試、截圖清單）見 `AWS部署與壓力測試教學.md`
    同時打開 CloudWatch 截圖 CPU 與執行個體數量的變化，作為 E3 的證據
@@ -167,6 +169,6 @@ G4 報告用的 IAM 政策設計（後端角色、教師群組、學生不發金
 
 ## 六、測試
 
-`mvn test` 會跑 64 項自動測試。`GradeTest` 測評分：老師打分數與評語、學生看到成績、評分後不能重交、權限、分數範圍、匯出。`EdgeCaseTest` 測實際使用的邊界情況：上傳到一半斷線、30 人同時繳交、憑證被別人拿去用或過期、檔名夾帶路徑、空檔案、剛好截止那一秒、資料檔被改壞。`OopModelTest` 不啟動伺服器，直接驗證物件導向設計：工廠方法、多型、介面、例外階層、排序。`CourseTest` 測課程與選課：學生只看到自己課的作業、匯入名單、課程代碼、權限、舊資料轉換。
+`mvn test` 會跑 65 項自動測試。`GradeTest` 測評分：老師打分數與評語、學生看到成績、評分後不能重交、權限、分數範圍、匯出。`EdgeCaseTest` 測實際使用的邊界情況：上傳到一半斷線、30 人同時繳交、憑證被別人拿去用或過期、檔名夾帶路徑、空檔案、剛好截止那一秒、資料檔被改壞。`OopModelTest` 不啟動伺服器，直接驗證物件導向設計：工廠方法、多型、介面、例外階層、排序。`CourseTest` 測課程與選課：學生只看到自己課的作業、匯入名單、課程代碼、權限、舊資料轉換。
 
 `SystemIntegrationTest` 會真的啟動後端，用前端的 `ApiClient` 走完整流程：登入、繳交、下載比對內容、匯出 CSV、檔案過大、截止後拒絕、可遲交標記、重新繳交刪除舊檔、撤回、權限檢查、偽造上傳網址、重啟後資料與登入仍有效。

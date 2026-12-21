@@ -54,23 +54,6 @@ mvn package          # 編譯、跑測試、打包成 target/campus-submit.jar
 - 超過截止時間：不接受遲交的作業會拒絕繳交；接受遲交的作業會標記為「遲交」
 - 檔案超過作業設定的大小上限、或是空檔案，會被拒絕
 - 截止後不能撤回
-- 密碼以 PBKDF2-HMAC-SHA256（每個帳號隨機加鹽、60 萬次運算）儲存，不存明碼；舊版 SHA-256 資料在後端啟動時自動升級
-
-### 帳號安全（登入／註冊做了哪些防護）
-
-| 攻擊 | 這個系統怎麼擋 | 程式在哪 |
-|---|---|---|
-| 資料庫（users.csv）被偷走 | 加鹽慢速雜湊 PBKDF2：同樣的密碼存起來也不一樣，彩虹表沒用，暴力猜一次要 0.2 秒以上 | `PasswordUtil` |
-| SQL Injection | 本系統不用 SQL；對應的風險是「CSV 欄位注入」（在姓名裡塞逗號、換行來多造一筆資料），`CsvUtil` 會正確加引號跳脫，帳號另外只允許英數字（白名單） | `CsvUtil`、`AccountRules` |
-| XSS（Swing 版） | Swing 的文字如果以 `<html>` 開頭會被當網頁顯示，還會去下載裡面的圖片。所有顯示別人輸入內容的元件都設定 `html.disable`，姓名也禁止 `< >` 等符號 | `UiUtil.safe()` |
-| CSV 公式注入 | 匯出名單時，以 `= + - @` 開頭的儲存格前面加 `'`，Excel 只會當成文字 | `CsvUtil.joinForSpreadsheet()` |
-| 暴力猜密碼 | 同一帳號 15 分鐘內錯 5 次鎖 15 分鐘；同一 IP 錯 100 次也鎖；同一 IP 每小時最多註冊 60 個帳號（電腦教室全班共用一個 IP 也能一起註冊） | `LoginThrottle` |
-| 猜帳號是否存在 | 帳號不存在和密碼錯誤回一樣的訊息，而且花一樣的時間 | `AuthService.login()` |
-| token 被偷、登出後還能用 | token 有 HMAC 簽章與 8 小時期限；登出或改密碼會讓該帳號所有舊 token 立刻失效 | `AuthService`、`TokenSigner` |
-| 冒充教師 | 註冊一律是學生，除非填對伺服器設定的教師註冊碼 | `AuthService.register()` |
-| 錯誤訊息洩漏內部資訊 | 伺服器錯誤只回「伺服器發生錯誤」，細節只寫在後端 log | `BaseHandler` |
-
-提醒：正式上線請讓 ALB 走 HTTPS（ACM 免費憑證），否則密碼會以明文在網路上傳送；示範帳號的密碼 `1234` 也記得改掉。
 
 ## 三、程式架構
 
@@ -90,7 +73,7 @@ src/main/java/homework/
 │  ├─ handler/    BaseHandler(抽象) → LoginHandler、AssignmentHandler、
 │  │              SubmissionHandler、LocalFileHandler、HealthHandler
 │  ├─ service/    AuthService、AssignmentService、SubmissionService、TokenSigner、
-│  │              PasswordUtil（PBKDF2）、LoginThrottle（防暴力破解）
+│  │              PasswordUtil、LoginThrottle
 │  ├─ repository/ CsvRepository、CsvUtil、DataSet
 │  └─ storage/    FileStorage(介面) → LocalFileStorage、S3FileStorage
 └─ client/                     前端（在自己電腦上跑）
@@ -154,7 +137,7 @@ src/main/java/homework/
 | `AWS_REGION` | `us-east-1` | Learner Lab 通常是 us-east-1 |
 | `TOKEN_SECRET` | 隨機 | 簽章密鑰；**多台 EC2 必須設成同一個值**，建議 32 個字元以上 |
 | `TEACHER_CODE` | （不開放） | 教師註冊碼；不設定就只能註冊學生帳號 |
-| `TRUST_PROXY` | `false` | 放在 ALB 後面時設 `true`，暴力破解防護才會用 `X-Forwarded-For` 認出真正的使用者 IP |
+| `TRUST_PROXY` | `false` | 放在 ALB 後面時設 `true`，後端才會用 `X-Forwarded-For` 認出真正的使用者 IP |
 | `APP_TIMEZONE` | `Asia/Taipei` | 判斷截止時間用的時區（EC2 預設 UTC，不設會差 8 小時） |
 
 在自己電腦用 S3：先把 Learner Lab「AWS Details」裡的臨時憑證貼到 `~/.aws/credentials`（約 4 小時過期，過期要重貼），再執行 `run-server.bat`。
@@ -184,6 +167,6 @@ G4 報告用的 IAM 政策設計（後端角色、教師群組、學生不發金
 
 ## 六、測試
 
-`mvn test` 會跑 64 項自動測試。`GradeTest` 測評分：老師打分數與評語、學生看到成績、評分後不能重交、權限、分數範圍、匯出。`EdgeCaseTest` 測實際使用的邊界情況：上傳到一半斷線、30 人同時繳交、憑證被別人拿去用或過期、檔名夾帶路徑、空檔案、剛好截止那一秒、資料檔被改壞。`OopModelTest` 不啟動伺服器，直接驗證物件導向設計：工廠方法、多型、介面、例外階層、排序。`CourseTest` 測課程與選課：學生只看到自己課的作業、匯入名單、課程代碼、權限、舊資料轉換。`AccountSecurityTest` 專門測帳號安全：註冊、重複帳號、弱密碼、教師註冊碼、密碼雜湊加鹽、舊 SHA-256 自動升級、暴力破解鎖定、登出／改密碼後舊 token 失效、竄改 token、CSV 公式注入。
+`mvn test` 會跑 64 項自動測試。`GradeTest` 測評分：老師打分數與評語、學生看到成績、評分後不能重交、權限、分數範圍、匯出。`EdgeCaseTest` 測實際使用的邊界情況：上傳到一半斷線、30 人同時繳交、憑證被別人拿去用或過期、檔名夾帶路徑、空檔案、剛好截止那一秒、資料檔被改壞。`OopModelTest` 不啟動伺服器，直接驗證物件導向設計：工廠方法、多型、介面、例外階層、排序。`CourseTest` 測課程與選課：學生只看到自己課的作業、匯入名單、課程代碼、權限、舊資料轉換。
 
 `SystemIntegrationTest` 會真的啟動後端，用前端的 `ApiClient` 走完整流程：登入、繳交、下載比對內容、匯出 CSV、檔案過大、截止後拒絕、可遲交標記、重新繳交刪除舊檔、撤回、權限檢查、偽造上傳網址、重啟後資料與登入仍有效。

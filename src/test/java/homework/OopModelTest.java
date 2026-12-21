@@ -84,8 +84,9 @@ class OopModelTest {
         LocalDateTime due = LocalDateTime.of(2026, 12, 25, 23, 59);
         Assignment strict = new Assignment("A1", "t", "C1", "", due, 10, false, "T001");
         Assignment lenient = new Assignment("A2", "t", "C1", "", due, 10, true, "T001");
-        assertEquals(AssignmentStatus.OPEN, strict.getStatus(due));                 // 剛好截止那一刻還算準時
-        assertEquals(AssignmentStatus.CLOSED, strict.getStatus(due.plusSeconds(1)));
+        assertEquals(AssignmentStatus.OPEN, strict.getStatus(due));                 // 23:59:00 準時
+        assertEquals(AssignmentStatus.OPEN, strict.getStatus(due.plusSeconds(59))); // 23:59:59 也還算準時
+        assertEquals(AssignmentStatus.CLOSED, strict.getStatus(due.plusMinutes(1))); // 00:00:00 關閉
         assertEquals(AssignmentStatus.LATE_ALLOWED, lenient.getStatus(due.plusDays(1)));
         assertEquals(10L * 1024 * 1024, strict.getMaxSizeBytes());
     }
@@ -168,7 +169,23 @@ class OopModelTest {
         }
         assertThrows(TooManyAttemptsException.class, () -> t.checkLogin("S001", "1.2.3.4"));
         t.checkLogin("S002", "1.2.3.4"); // 同教室的其他同學不受影響
-        clock.advance(Duration.ofMinutes(16));
+        t.checkLogin("S001", "5.6.7.8"); // 別的網路的人鎖不到你：本人從家裡還是能登入
+        clock.advance(Duration.ofMinutes(4));
+        assertThrows(TooManyAttemptsException.class, () -> t.checkLogin("S001", "1.2.3.4"));
+        clock.advance(Duration.ofMinutes(2)); // 5 分鐘後解鎖
         t.checkLogin("S001", "1.2.3.4");
+    }
+
+    @Test
+    void deleteQuietlyNeverFailsTheCaller(@TempDir Path dir) throws Exception {
+        // 紀錄已經刪掉之後才清檔案：刪檔失敗只記 log，不能讓使用者的操作失敗
+        FileStorage broken = new LocalFileStorage(dir, new TokenSigner("k-k-k-k-k-k-k-k-k-k-k-k-k-k-k-k"),
+                new MutableClock(Instant.parse("2026-12-01T00:00:00Z"), ZoneId.of("Asia/Taipei"))) {
+            @Override
+            public void delete(String key) throws StorageException {
+                throw new StorageException("S3 暫時連不上", null);
+            }
+        };
+        broken.deleteQuietly("submissions/A1/S1/x/a.txt");
     }
 }

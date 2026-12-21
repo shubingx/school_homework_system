@@ -173,8 +173,8 @@ class AccountSecurityTest {
         assertThrows(TooManyAttemptsException.class, () -> api().login("S002", "1234"));
         // 其他帳號不受影響
         api().login("S003", "1234");
-        // 15 分鐘後解鎖
-        clock.advance(Duration.ofMinutes(16));
+        // 5 分鐘後解鎖
+        clock.advance(Duration.ofMinutes(6));
         api().login("S002", "1234");
     }
 

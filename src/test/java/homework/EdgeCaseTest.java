@@ -229,7 +229,7 @@ class EdgeCaseTest {
     }
 
     @Test
-    void deadlineBoundaryIsInclusive() throws Exception {
+    void deadlineCoversTheWholeLastMinute() throws Exception {
         ApiClient teacher = login("T001");
         AssignmentForm f = new AssignmentForm();
         f.title = "整點截止";
@@ -240,11 +240,55 @@ class EdgeCaseTest {
         ApiClient student = login("S002");
         Student st = (Student) student.getCurrentUser();
 
-        clock.advance(Duration.between(LocalDateTime.now(clock), a.getDueTime())); // 剛好截止那一刻
+        // 畫面寫「23:59 截止」：23:59:59 交還算準時，到下一分鐘的 00:00:00 才關閉
+        clock.advance(Duration.between(LocalDateTime.now(clock), a.getDueTime()).plusSeconds(59));
         assertNotNull(student.submit(st, a, file("ontime.txt", 3, 0)));
-        clock.advance(Duration.ofSeconds(1));                                        // 晚 1 秒
+        clock.advance(Duration.ofSeconds(1));                                        // 下一分鐘
         assertThrows(homework.common.exception.DeadlinePassedException.class,
                 () -> student.submit(st, a, file("late.txt", 3, 0)));
+    }
+
+    /** 建一份 dueInMinutes 分鐘後截止的作業，回傳作業編號 */
+    private String assignmentDueIn(int dueInMinutes, boolean allowLate) throws Exception {
+        AssignmentForm f = new AssignmentForm();
+        f.title = "確認時重查截止" + allowLate;
+        f.courseId = "C001";
+        f.dueTime = LocalDateTime.now(clock).plusMinutes(dueInMinutes).withSecond(0).withNano(0);
+        f.maxSizeMb = 1;
+        f.allowLate = allowLate;
+        return login("T001").createAssignment(f).getId();
+    }
+
+    @Test
+    void ticketFromBeforeDeadlineOnlyGetsTwoMinutesOfGrace() throws Exception {
+        String strict = assignmentDueIn(1, false);
+        String lenient = assignmentDueIn(1, true);
+        String s1 = rawToken("S001");
+        String s2 = rawToken("S002");
+        // 截止前就申請好上傳網址（準時）
+        UploadUrlResponse a = requestUpload(s1, strict, "a.txt", 10);
+        UploadUrlResponse b = requestUpload(s2, strict, "b.txt", 10);
+        UploadUrlResponse c = requestUpload(s1, lenient, "c.txt", 10);
+        assertEquals(200, put(a.uploadUrl, new byte[10]));
+        assertEquals(200, put(b.uploadUrl, new byte[10]));
+        assertEquals(200, put(c.uploadUrl, new byte[10]));
+
+        // 關閉後 1 分 30 秒才確認：還在 2 分鐘寬限內，算準時，繳交時間記的是確認的時間
+        clock.advance(Duration.ofSeconds(60 + 60 + 90)); // 現在時間 → 截止那一分鐘 → 關閉 → +90 秒
+        LocalDateTime confirmedAt = LocalDateTime.now(clock).withNano(0);
+        HttpResponse<String> ok = confirm(s1, a.ticket);
+        assertEquals(200, ok.statusCode(), ok.body());
+        Submission sa = JsonUtil.fromJson(ok.body(), Submission.class);
+        assertEquals(homework.common.model.SubmissionStatus.ON_TIME, sa.getStatus());
+        assertEquals(confirmedAt, sa.getSubmittedAt());
+
+        // 超過寬限：不收遲交的作業拒絕，收遲交的作業改記遲交
+        clock.advance(Duration.ofMinutes(1));
+        assertEquals(409, confirm(s2, b.ticket).statusCode()); // 截止後才傳完
+        HttpResponse<String> late = confirm(s1, c.ticket);
+        assertEquals(200, late.statusCode(), late.body());
+        assertEquals(homework.common.model.SubmissionStatus.LATE,
+                JsonUtil.fromJson(late.body(), Submission.class).getStatus());
     }
 
     @Test

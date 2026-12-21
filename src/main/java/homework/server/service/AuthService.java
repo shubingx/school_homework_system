@@ -107,7 +107,7 @@ public class AuthService {
             throttle.recordLoginFailure(userId, clientIp);
             throw new LoginFailedException(LOGIN_FAILED);
         }
-        throttle.recordLoginSuccess(userId);
+        throttle.recordLoginSuccess(userId, clientIp);
 
         // 舊格式的雜湊：登入成功時順便升級成新格式
         if (PasswordUtil.needsRehash(user.getPasswordHash())) {

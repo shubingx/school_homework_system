@@ -107,14 +107,17 @@ public class AssignmentService {
 
     /** 刪除作業，連同所有繳交紀錄、檔案與成績 */
     public void delete(Teacher teacher, String id) throws SubmissionException {
-        repository.transaction(data -> {
+        // 交易裡只把紀錄刪掉、記下要刪的檔案；S3 的刪除等 CSV 寫回、離開鎖之後才做。
+        // 這樣刪 500 份檔案時不會一直佔著鎖讓全系統排隊，刪檔失敗也只會留下沒人用的檔案
+        List<String> keys = repository.transaction(data -> {
             Assignment a = findOwned(data, teacher, id);
             List<Submission> toRemove = new ArrayList<>();
             for (Submission s : data.submissions.values()) {
                 if (s.getAssignmentId().equals(a.getId())) toRemove.add(s);
             }
+            List<String> storageKeys = new ArrayList<>();
             for (Submission s : toRemove) {
-                storage.delete(s.getStorageKey());
+                storageKeys.add(s.getStorageKey());
                 data.submissions.remove(s.key());
             }
             data.grades.values().removeIf(g -> g.getAssignmentId().equals(a.getId()));
@@ -122,8 +125,9 @@ public class AssignmentService {
             data.markAssignmentsChanged();
             data.markSubmissionsChanged();
             data.markGradesChanged();
-            return null;
+            return storageKeys;
         });
+        for (String key : keys) storage.deleteQuietly(key);
     }
 
     /** 繳交名單：列出這門課的所有學生，未繳交的 submission 為 null */

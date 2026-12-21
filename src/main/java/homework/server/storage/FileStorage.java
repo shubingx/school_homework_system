@@ -24,4 +24,17 @@ public interface FileStorage {
 
     /** 刪除檔案；不存在不算錯誤 */
     void delete(String key) throws StorageException;
+
+    /**
+     * 刪除檔案，失敗時只記在 log、不丟例外。
+     * 用在「紀錄已經刪掉／換掉之後」清理舊檔：這時刪檔失敗只會留下沒人用的檔案，
+     * 不應該讓使用者的操作跟著失敗。
+     */
+    default void deleteQuietly(String key) {
+        try {
+            delete(key);
+        } catch (StorageException e) {
+            System.err.println("刪除檔案失敗（留下沒人用的檔案，不影響紀錄）：" + key + "，" + e.getMessage());
+        }
+    }
 }

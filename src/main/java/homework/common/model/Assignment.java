@@ -30,9 +30,17 @@ public class Assignment implements Comparable<Assignment> {
         this.teacherId = teacherId;
     }
 
+    /**
+     * 真正關閉的時間。截止時間只存到「分」，畫面上寫「23:59 截止」，
+     * 一般人的理解是 23:59 這一分鐘都還可以交，所以要到下一分鐘（00:00:00）才關閉。
+     */
+    public LocalDateTime getCloseTime() {
+        return dueTime.plusMinutes(1);
+    }
+
     /** 依現在時間計算作業狀態 */
     public AssignmentStatus getStatus(LocalDateTime now) {
-        if (!now.isAfter(dueTime)) {
+        if (now.isBefore(getCloseTime())) {
             return AssignmentStatus.OPEN;
         }
         return allowLate ? AssignmentStatus.LATE_ALLOWED : AssignmentStatus.CLOSED;

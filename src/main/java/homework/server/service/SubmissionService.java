@@ -39,6 +39,8 @@ import java.util.List;
  */
 public class SubmissionService implements Submittable<UploadTicket> {
     public static final Duration URL_TTL = Duration.ofMinutes(10);
+    /** 申請時準時、但確認時已經超過截止時間多久，就不再算準時（見 statusAtConfirm） */
+    public static final Duration CONFIRM_GRACE = Duration.ofMinutes(2);
     static final String GRADED_MESSAGE = "老師已經評分，不能再重交或撤回；如果需要修改，請老師先清除成績";
     private static final String UPLOAD_ID_CHARS = "abcdefghijkmnpqrstuvwxyz23456789";
     private static final SecureRandom RANDOM = new SecureRandom();
@@ -58,12 +60,18 @@ public class SubmissionService implements Submittable<UploadTicket> {
     /** 步驟 1：學生申請上傳 */
     public UploadUrlResponse requestUpload(Student student, UploadUrlRequest req) throws SubmissionException {
         if (req == null || req.assignmentId == null) throw new SubmissionException("缺少作業編號");
-        Assignment a = findAssignment(req.assignmentId);
-        boolean enrolled = repository.transaction(data -> data.isEnrolled(a.getCourseId(), student.getId()));
-        if (!enrolled) throw new UnauthorizedException("你沒有修「" + a.getCourseName() + "」，不能繳交這份作業");
-        boolean graded = repository.transaction(data ->
-                data.grades.containsKey(Submission.key(a.getId(), student.getId())));
-        if (graded) throw new ValidationException(GRADED_MESSAGE); // 先擋，免得白白上傳一次
+        // 作業、選課、成績三項檢查放在同一次交易裡（每次交易都要排隊拿鎖、讀一遍 CSV，次數越少越好）
+        Assignment a = repository.transaction(data -> {
+            Assignment found = data.assignments.get(req.assignmentId);
+            if (found == null) throw new NotFoundException("找不到作業 " + req.assignmentId);
+            if (!data.isEnrolled(found.getCourseId(), student.getId())) {
+                throw new UnauthorizedException("你沒有修「" + found.getCourseName() + "」，不能繳交這份作業");
+            }
+            if (data.grades.containsKey(Submission.key(found.getId(), student.getId()))) {
+                throw new ValidationException(GRADED_MESSAGE); // 先擋，免得白白上傳一次
+            }
+            return found;
+        });
         LocalDateTime now = LocalDateTime.now(clock);
         AssignmentStatus status = a.getStatus(now);
         if (status == AssignmentStatus.CLOSED) {
@@ -115,30 +123,53 @@ public class SubmissionService implements Submittable<UploadTicket> {
         if (actual < 0) throw new SubmissionException("找不到上傳的檔案，請重新上傳");
         if (actual != t.fileSize) throw new SubmissionException("上傳的檔案不完整，請重新上傳");
 
-        return repository.transaction(data -> {
-            if (!data.assignments.containsKey(t.assignmentId)) {
-                throw new NotFoundException("作業已被刪除");
-            }
+        LocalDateTime now = LocalDateTime.now(clock).withNano(0);
+        String[] oldKey = new String[1]; // 要刪的舊檔：交易裡只記下來，離開鎖之後才刪
+        Submission saved = repository.transaction(data -> {
+            Assignment a = data.assignments.get(t.assignmentId);
+            if (a == null) throw new NotFoundException("作業已被刪除");
             if (data.grades.containsKey(Submission.key(t.assignmentId, t.studentId))) {
                 throw new ValidationException(GRADED_MESSAGE); // 申請上傳之後老師才評分的情況
             }
+            SubmissionStatus status = statusAtConfirm(a, t.status, now);
             Submission old = data.submissions.get(Submission.key(t.assignmentId, t.studentId));
             if (old != null && !old.getStorageKey().equals(t.storageKey)) {
-                storage.delete(old.getStorageKey()); // 重新繳交：刪除舊檔
+                oldKey[0] = old.getStorageKey(); // 重新繳交：舊檔等一下再刪
             }
+            // 繳交時間記「確認的時間」（檔案真的傳完的時間），不是申請上傳網址的時間
             Submission s = new Submission(t.assignmentId, t.studentId, t.fileName, t.storageKey,
-                    t.fileSize, t.issuedAt, t.status);
+                    t.fileSize, now, status);
             data.submissions.put(s.key(), s);
             data.markSubmissionsChanged();
             return s;
         });
+        // CSV 已經寫回成功才刪舊檔。萬一刪檔失敗，只會留下一個沒人用的檔案，
+        // 不會出現「紀錄指向不存在的檔案」
+        if (oldKey[0] != null) storage.deleteQuietly(oldKey[0]);
+        return saved;
+    }
+
+    /**
+     * 確認時再檢查一次截止時間。
+     * 申請網址時是準時的，但確認時已經超過截止時間 CONFIRM_GRACE 以上
+     * （例如截止前一刻拿到網址，過了好幾分鐘才傳）：可遲交的作業改記遲交，不可遲交的拒絕。
+     * 寬限 2 分鐘是給「截止前就開始上傳、只是網路慢一點」的學生。
+     */
+    SubmissionStatus statusAtConfirm(Assignment a, SubmissionStatus approved, LocalDateTime now)
+            throws DeadlinePassedException {
+        if (approved != SubmissionStatus.ON_TIME) return approved;
+        LocalDateTime graceEnd = a.getCloseTime().plus(CONFIRM_GRACE);
+        if (now.isBefore(graceEnd)) return SubmissionStatus.ON_TIME;
+        if (a.isAllowLate()) return SubmissionStatus.LATE;
+        throw new DeadlinePassedException("「" + a.getTitle() + "」已於 "
+                + homework.common.TimeFormat.minute(a.getDueTime()) + " 截止，檔案在截止後才傳完，不接受遲交");
     }
 
     /** 撤回繳交：只能在截止前 */
     @Override
     public void withdraw(Student student, Assignment assignment) throws SubmissionException {
         LocalDateTime now = LocalDateTime.now(clock);
-        repository.transaction(data -> {
+        String key = repository.transaction(data -> {
             Assignment a = data.assignments.get(assignment.getId());
             if (a == null) throw new NotFoundException("找不到作業");
             Submission s = data.submissions.get(Submission.key(a.getId(), student.getId()));
@@ -147,11 +178,11 @@ public class SubmissionService implements Submittable<UploadTicket> {
                 throw new DeadlinePassedException("已超過截止時間，不能撤回繳交");
             }
             if (data.grades.containsKey(s.key())) throw new ValidationException(GRADED_MESSAGE);
-            storage.delete(s.getStorageKey());
             data.submissions.remove(s.key());
             data.markSubmissionsChanged();
-            return null;
+            return s.getStorageKey();
         });
+        storage.deleteQuietly(key); // 紀錄刪掉之後才刪檔（離開鎖，不讓 S3 的網路呼叫卡住別人）
     }
 
     /** 學生自己的繳交紀錄（新到舊） */
